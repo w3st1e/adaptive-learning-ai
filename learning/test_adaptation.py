@@ -300,3 +300,215 @@ class AdaptationAlgorithmTests(TestCase):
         self.assertContains(response, "Недостаточно вопросов в теме")
         self.assertEqual(QuizAttempt.objects.count(), 0)
         self.assertEqual(AttemptQuestion.objects.count(), 0)
+
+    def test_first_quiz_spreads_across_different_skills(self):
+        skills = [self.make_skill(f"навык {number}", order=number) for number in range(1, 7)]
+        for skill in skills:
+            self.make_question(skill, 1)
+            self.make_question(skill, 2)
+
+        excluded_skills = []
+        for _ in range(40):
+            questions = select_adaptive_questions(self.user, self.topic)
+            skill_ids = [question.skill_id for question in questions]
+            self.assertEqual(len(questions), 5)
+            self.assertEqual(len(set(skill_ids)), 5)
+            self.assertEqual(len({question.pk for question in questions}), 5)
+            excluded_skills.append(frozenset(skill.pk for skill in skills) - set(skill_ids))
+
+        self.assertGreater(len(set(excluded_skills)), 1)
+
+    def test_mastered_skill_does_not_keep_three_questions(self):
+        mastered = self.make_skill("освоенный", order=1)
+        for number in range(3):
+            question = self.make_question(mastered, number)
+            self.answer(
+                self.user,
+                question,
+                is_correct=True,
+                confidence="high",
+                answered_at=self.now - timedelta(days=number + 1),
+            )
+        for number in range(3, 6):
+            self.make_question(mastered, number)
+        for number in range(2, 6):
+            skill = self.make_skill(f"новый {number}", order=number)
+            self.make_question(skill, 1)
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        mastered_questions = [question for question in questions if question.skill_id == mastered.pk]
+
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len({question.pk for question in questions}), 5)
+        self.assertEqual(len(mastered_questions), 1)
+        self.assertEqual(len({question.skill_id for question in questions}), 5)
+        self.assertAlmostEqual(calculate_skill_weakness(self.user, mastered), 0.0)
+
+    def test_weak_skill_receives_exploitation_share_from_new_questions(self):
+        weak = self.make_skill("слабый", order=1)
+        answered = []
+        for number in range(3):
+            question = self.make_question(weak, number)
+            answered.append(question)
+            self.answer(
+                self.user,
+                question,
+                is_correct=False,
+                confidence="high",
+                answered_at=self.now - timedelta(days=number + 1),
+            )
+        new_weak = [self.make_question(weak, number) for number in range(3, 6)]
+        for number in range(2, 6):
+            skill = self.make_skill(f"другой {number}", order=number)
+            self.make_question(skill, 1)
+            self.make_question(skill, 2)
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        weak_ids = {question.pk for question in questions if question.skill_id == weak.pk}
+        other_ids = [question.skill_id for question in questions if question.skill_id != weak.pk]
+
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len({question.pk for question in questions}), 5)
+        self.assertEqual(weak_ids, {question.pk for question in new_weak})
+        self.assertTrue(weak_ids.isdisjoint(question.pk for question in answered))
+        self.assertEqual(len(other_ids), 2)
+        self.assertEqual(len(set(other_ids)), 2)
+
+    def test_answered_questions_wait_until_new_ones_run_out(self):
+        skill = self.make_skill("без повторов", order=1)
+        answered = []
+        for number in range(2):
+            question = self.make_question(skill, number)
+            answered.append(question)
+            self.answer(
+                self.user,
+                question,
+                is_correct=True,
+                confidence="medium",
+                answered_at=self.now - timedelta(days=number + 1),
+            )
+        fresh = [self.make_question(skill, number) for number in range(2, 8)]
+        incomplete = QuizAttempt.objects.create(
+            user=self.user,
+            topic=self.topic,
+            is_completed=False,
+        )
+        StudentAnswer.objects.create(
+            answer=fresh[0].options.get(),
+            quiz_attempt=incomplete,
+            question=fresh[0],
+            confidence="low",
+            is_correct=False,
+        )
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        selected_ids = {question.pk for question in questions}
+
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len(selected_ids), 5)
+        self.assertTrue(selected_ids.isdisjoint(question.pk for question in answered))
+        self.assertTrue(selected_ids.issubset(question.pk for question in fresh))
+
+    def test_training_uses_other_new_questions_before_weak_skill_repeats(self):
+        weak = self.make_skill("слабый", order=1)
+        answered = []
+        for number in range(3):
+            question = self.make_question(weak, number)
+            answered.append(question)
+            self.answer(
+                self.user,
+                question,
+                is_correct=False,
+                confidence="high",
+                answered_at=self.now - timedelta(days=number + 1),
+            )
+        fresh = []
+        for number in range(5):
+            skill = self.make_skill(f"новый {number}", order=number + 2)
+            fresh.append(self.make_question(skill, 1))
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        selected_ids = {question.pk for question in questions}
+
+        self.assertGreater(calculate_skill_weakness(self.user, weak), 0.2)
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len(selected_ids), 5)
+        self.assertTrue(selected_ids.isdisjoint(question.pk for question in answered))
+        self.assertEqual(selected_ids, {question.pk for question in fresh})
+
+    def test_training_repeats_only_when_the_topic_lacks_new_questions(self):
+        weak = self.make_skill("слабый", order=1)
+        answered = []
+        for number in range(4):
+            question = self.make_question(weak, number)
+            answered.append(question)
+            self.answer(
+                self.user,
+                question,
+                is_correct=False,
+                confidence="high",
+                answered_at=self.now - timedelta(days=number + 1),
+            )
+        fresh = [
+            self.make_question(self.make_skill("новый 1", order=2), 1),
+            self.make_question(self.make_skill("новый 2", order=3), 1),
+        ]
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        selected_ids = [question.pk for question in questions]
+        answered_ids = {question.pk for question in answered}
+
+        self.assertEqual(len(selected_ids), 5)
+        self.assertEqual(len(set(selected_ids)), 5)
+        self.assertTrue(all(question.pk in selected_ids for question in fresh))
+        self.assertEqual(len(set(selected_ids) & answered_ids), 3)
+
+    def test_first_quiz_with_nine_skills_uses_five_different_skills(self):
+        skills = [self.make_skill(f"навык {number}", order=number) for number in range(1, 10)]
+        for skill in skills:
+            self.make_question(skill, 1)
+
+        questions = select_adaptive_questions(self.user, self.topic)
+
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len({question.pk for question in questions}), 5)
+        self.assertEqual(len({question.skill_id for question in questions}), 5)
+
+    def test_three_skills_fill_five_questions_without_duplicates(self):
+        skills = [self.make_skill(f"навык {number}", order=number) for number in range(1, 4)]
+        for skill in skills:
+            for number in range(4):
+                self.make_question(skill, number)
+
+        questions = select_adaptive_questions(self.user, self.topic)
+        counts = {}
+        for question in questions:
+            counts[question.skill_id] = counts.get(question.skill_id, 0) + 1
+
+        self.assertEqual(len(questions), 5)
+        self.assertEqual(len({question.pk for question in questions}), 5)
+        self.assertEqual(set(counts), {skill.pk for skill in skills})
+        self.assertTrue(all(amount <= 2 for amount in counts.values()))
+
+    def test_incomplete_attempt_does_not_change_weakness(self):
+        skill = self.make_skill("черновик", order=1)
+        questions = [self.make_question(skill, number) for number in range(3)]
+        attempt = QuizAttempt.objects.create(
+            user=self.user,
+            topic=self.topic,
+            is_completed=False,
+        )
+        for question in questions:
+            StudentAnswer.objects.create(
+                answer=question.options.get(),
+                quiz_attempt=attempt,
+                question=question,
+                confidence="high",
+                is_correct=False,
+            )
+
+        self.assertIsNone(calculate_skill_weakness(self.user, skill))
+        selected = select_adaptive_questions(self.user, self.topic)
+        self.assertTrue({question.pk for question in questions}.issuperset(
+            question.pk for question in selected
+        ))

@@ -433,6 +433,94 @@ class IncompleteQuizSubmitTests(TestCase):
         self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 5)
 
 
+class QuizSubmissionGuardTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner-guard", password="StrongPass123")
+        self.other = User.objects.create_user(username="other-guard", password="StrongPass123")
+        subject = Subject.objects.create(name="Математика", slug="math-guard")
+        topic = Topic.objects.create(subject=subject, name="Охрана", slug="guard")
+        skill = Skill.objects.create(topic=topic, name="Проверка")
+        self.questions = []
+        self.correct = []
+        self.wrong = []
+        for number in range(5):
+            question = Question.objects.create(skill=skill, text=f"Вопрос {number}")
+            correct = AnswerOption.objects.create(
+                question=question, text="верно", is_correct=True, order=1,
+            )
+            wrong = AnswerOption.objects.create(
+                question=question, text="неверно", is_correct=False, order=2,
+            )
+            self.questions.append(question)
+            self.correct.append(correct)
+            self.wrong.append(wrong)
+        self.attempt = QuizAttempt.objects.create(user=self.owner, topic=topic, mode="confidence")
+        for order, question in enumerate(self.questions, start=1):
+            AttemptQuestion.objects.create(attempt=self.attempt, question=question, order=order)
+        self.url = reverse("learning:submit_quiz", args=[self.attempt.pk])
+
+    def payload(self, answer_for_first=None):
+        data = {}
+        for question, correct in zip(self.questions, self.correct):
+            data[f"answer_{question.pk}"] = correct.pk
+            data[f"confidence_{question.pk}"] = "high"
+        if answer_for_first is not None:
+            data[f"answer_{self.questions[0].pk}"] = answer_for_first
+            data[f"confidence_{self.questions[0].pk}"] = "low"
+        return data
+
+    def test_saved_answer_keeps_correctness_and_confidence(self):
+        self.client.force_login(self.owner)
+        data = self.payload(self.wrong[0].pk)
+        response = self.client.post(self.url, data)
+        self.assertRedirects(response, reverse("learning:quiz_results", args=[self.attempt.pk]))
+        answers = {
+            answer.question_id: answer
+            for answer in StudentAnswer.objects.filter(quiz_attempt=self.attempt)
+        }
+        self.assertFalse(answers[self.questions[0].pk].is_correct)
+        self.assertEqual(answers[self.questions[0].pk].confidence, "low")
+        self.assertEqual(answers[self.questions[0].pk].answer_id, self.wrong[0].pk)
+        for question in self.questions[1:]:
+            self.assertTrue(answers[question.pk].is_correct)
+            self.assertEqual(answers[question.pk].confidence, "high")
+
+    def test_option_from_another_question_is_rejected(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(self.url, self.payload(self.correct[1].pk))
+        self.assertContains(response, "Invalid data", status_code=400)
+        self.attempt.refresh_from_db()
+        self.assertFalse(self.attempt.is_completed)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 0)
+
+    def test_other_user_cannot_open_or_submit_attempt(self):
+        self.client.force_login(self.other)
+        detail = self.client.get(reverse("learning:quiz_detail", args=[self.attempt.pk]))
+        submit = self.client.post(self.url, self.payload())
+        self.assertEqual(detail.status_code, 404)
+        self.assertEqual(submit.status_code, 404)
+        self.attempt.refresh_from_db()
+        self.assertFalse(self.attempt.is_completed)
+
+    def test_completed_attempt_cannot_be_submitted_again(self):
+        self.client.force_login(self.owner)
+        self.client.post(self.url, self.payload())
+        before = StudentAnswer.objects.filter(quiz_attempt=self.attempt).count()
+        again = self.client.post(self.url, self.payload(self.wrong[0].pk))
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), before)
+
+    def test_post_without_csrf_is_rejected(self):
+        from django.test import Client
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        response = client.post(self.url, self.payload())
+        self.assertEqual(response.status_code, 403)
+        self.attempt.refresh_from_db()
+        self.assertFalse(self.attempt.is_completed)
+
+
 class AnotherQuizTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="StrongPass123")
@@ -502,7 +590,8 @@ class AnotherQuizTests(TestCase):
         self.assertFalse(new_attempt.is_completed)
         assigned = set(new_attempt.assigned_questions.values_list("question_id", flat=True))
         self.assertEqual(len(assigned), 5)
-        self.assertTrue({question.pk for question in self.weak_questions} <= assigned)
+        self.assertTrue(assigned.isdisjoint(question.pk for question in self.weak_questions))
+        self.assertTrue(assigned.issubset(question.pk for question in self.other_questions))
 
         self.attempt.refresh_from_db()
         self.assertTrue(self.attempt.is_completed)
