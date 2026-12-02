@@ -28,15 +28,17 @@
 
       {% for item in assigned %}
         {% with question=item.question %}
-          {% with answer_field="answer_"|concat:question.pk confidence_field="confidence_"|concat:question.pk %}
-            <article class="quiz-card">
+          {% with answer_field="answer_"|concat:question.pk confidence_field="confidence_"|concat:question.pk question_error=question_errors|get_item:question.pk %}
+            <article
+              class="quiz-card{% if question_error %} is-incomplete{% endif %}"
+              id="question-{{ question.pk }}"
+              {% if question_error %}aria-invalid="true"{% endif %}
+            >
               <p class="quiz-number">Вопрос {{ item.order }}</p>
               <h2>{{ question.text }}</h2>
-              {% with question_error=question_errors|get_item:question.pk %}
-                {% if question_error %}
-                  <p class="quiz-field-error">{{ question_error }}</p>
-                {% endif %}
-              {% endwith %}
+              {% if question_error %}
+                <p class="quiz-field-error">{{ question_error }}</p>
+              {% endif %}
 
               <fieldset>
                 <legend>Вариант ответа</legend>
@@ -114,5 +116,56 @@
         </button>
       {% endif %}
     </form>
+    <script>
+      (function () {
+        var form = document.querySelector(".quiz-page form");
+        if (!form) return;
+        var message = "Ответьте на все вопросы перед завершением теста";
+
+        function incompleteCards() {
+          var first = null;
+          form.querySelectorAll(".quiz-card").forEach(function (card) {
+            var missing = !card.querySelector('input[name^="answer_"]:checked')
+              || !card.querySelector('input[name^="confidence_"]:checked');
+            card.classList.toggle("is-incomplete", missing);
+            if (missing) {
+              card.setAttribute("aria-invalid", "true");
+              if (!first) first = card;
+            } else {
+              card.removeAttribute("aria-invalid");
+            }
+          });
+          return first;
+        }
+
+        function showMessage() {
+          var box = document.querySelector(".quiz-errors");
+          if (!box) {
+            box = document.createElement("div");
+            box.className = "quiz-errors";
+            box.setAttribute("role", "alert");
+            box.innerHTML = "<p></p>";
+            form.parentNode.insertBefore(box, form);
+          }
+          box.querySelector("p").textContent = message;
+        }
+
+        function scrollToCard(card) {
+          if (!card) return;
+          var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          card.scrollIntoView({behavior: reduce ? "auto" : "smooth", block: "start"});
+        }
+
+        form.addEventListener("submit", function (event) {
+          var first = incompleteCards();
+          if (!first) return;
+          event.preventDefault();
+          showMessage();
+          scrollToCard(first);
+        });
+
+        scrollToCard(form.querySelector(".quiz-card.is-incomplete"));
+      })();
+    </script>
   </div>
 {% endblock %}

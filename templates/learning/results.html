@@ -38,8 +38,16 @@
         </nav>
       {% endif %}
     {% else %}
-      <p class="quiz-lead">Ты ещё не прошёл ни одного теста</p>
-      <a class="hero-cta" href="{% url 'learning:start' %}">Начать обучение</a>
+      <section class="history-empty">
+        <div class="history-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 19.5h16M7.5 16V11M12 16V7.5M16.5 16v-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2>Здесь появятся твои результаты</h2>
+        <p>Пройди первый тест, чтобы посмотреть ответы и узнать, какие навыки стоит повторить</p>
+        <a class="hero-cta" href="{% url 'learning:start' %}">Пройти первый тест</a>
+      </section>
     {% endif %}
   </div>
 {% endblock %}

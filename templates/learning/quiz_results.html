@@ -17,6 +17,12 @@
       {% endif %}
     </p>
 
+    {% if retry_error %}
+      <div class="quiz-errors" role="alert">
+        <p>{{ retry_error }}</p>
+      </div>
+    {% endif %}
+
     <section class="score-card score-layout">
       <div>
         <p class="score-percent">{{ percent }}%</p>
@@ -67,11 +73,31 @@
         </div>
         <p class="result-line result-confidence"><span>Как ты отвечал:</span><span class="confidence-badge">{{ row.confidence }}</span></p>
         {% if not row.is_correct %}
-          <button class="explain-error" type="button">Объяснить ошибку</button>
+          <details class="explain-panel">
+            <summary class="explain-error">
+              <span class="explain-closed">Объяснить ошибку</span>
+              <span class="explain-open">Скрыть объяснение</span>
+            </summary>
+            <p class="explain-text">
+              {% if row.question.explanation %}
+                {{ row.question.explanation }}
+              {% else %}
+                Для этого вопроса объяснение пока не подготовлено.
+              {% endif %}
+            </p>
+          </details>
         {% endif %}
       </article>
     {% endfor %}
 
-    <a class="hero-cta results-back" href="{% url 'learning:start' %}">Вернуться к темам</a>
+    <div class="results-next">
+      <form method="post" action="{% url 'learning:start_quiz' attempt.topic.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="return_attempt" value="{{ attempt.pk }}">
+        <button class="hero-cta" type="submit">Пройти ещё один тест</button>
+      </form>
+      <p class="results-next-note">Новые задания с учётом твоих результатов</p>
+      <a class="results-secondary" href="{% url 'learning:start' %}">Вернуться к темам</a>
+    </div>
   </div>
 {% endblock %}

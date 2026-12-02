@@ -8,7 +8,9 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.http import HttpResponse
 from .models import Subject, Topic, QuizAttempt, Question, AttemptQuestion, AnswerOption, StudentAnswer
+from .services.adaptation import select_adaptive_questions
 
+INCOMPLETE_QUIZ_MESSAGE = "Ответьте на все вопросы перед завершением теста"
 
 
 @login_required
@@ -55,14 +57,21 @@ def results(request):
 def start_quiz(request, topic_id):
     topic = get_object_or_404(Topic, pk=topic_id)
 
-    questions = list(
-    Question.objects.filter(
-        skill__topic=topic,
-        difficulty=1
-    ).order_by('?')[:5]
-)
+    questions = list(select_adaptive_questions(request.user, topic))
+
 
     if len(questions) < 5:
+        return_attempt = request.POST.get("return_attempt", "")
+        if return_attempt.isdigit():
+            finished = QuizAttempt.objects.filter(
+                pk=int(return_attempt),
+                user=request.user,
+                topic=topic,
+                is_completed=True,
+            ).first()
+            if finished is not None:
+                results_url = reverse("learning:quiz_results", args=[finished.pk])
+                return redirect(f"{results_url}?retry=short")
         return HttpResponse('Недостаточно вопросов в теме')
     else:
         with transaction.atomic():
@@ -83,11 +92,14 @@ def start_quiz(request, topic_id):
 @login_required
 def quiz_detail(request, attempt_id):
     attempt = get_object_or_404(
-        QuizAttempt,
+        QuizAttempt.objects.select_related("topic", "topic__subject"),
         pk=attempt_id,
         user=request.user
     )
+    return _render_quiz(request, attempt)
 
+
+def _render_quiz(request, attempt, form_errors=None, question_errors=None):
     assigned = (
         attempt.assigned_questions
         .select_related("question", "question__skill")
@@ -106,8 +118,8 @@ def quiz_detail(request, attempt_id):
             "attempt": attempt,
             "assigned": assigned,
             "submit_url": submit_url,
-            "form_errors": [],
-            "question_errors": {},
+            "form_errors": form_errors or [],
+            "question_errors": question_errors or {},
         },
     )
 
@@ -115,7 +127,7 @@ def quiz_detail(request, attempt_id):
 @require_POST
 def submit_quiz(request, attempt_id):
     attempt = get_object_or_404(
-        QuizAttempt,
+        QuizAttempt.objects.select_related("topic", "topic__subject"),
         user=request.user,
         pk=attempt_id
     )
@@ -144,12 +156,20 @@ def submit_quiz(request, attempt_id):
     if len(answers_data) != 5:
         return HttpResponse('Invalid quiz', status=400)
 
-    for data in answers_data:
-        # Everything answered
-        if not all([data['id'], data['answer'], data['confidence']]):
-            return HttpResponse('Not all questions were answered', status=400)
+    incomplete = {
+        data["id"]: INCOMPLETE_QUIZ_MESSAGE
+        for data in answers_data
+        if not data["answer"] or not data["confidence"]
+    }
+    if incomplete:
+        return _render_quiz(
+            request,
+            attempt,
+            form_errors=[INCOMPLETE_QUIZ_MESSAGE],
+            question_errors=incomplete,
+        )
 
-        # Confidence selected
+    for data in answers_data:
         if data['confidence'] not in ('low', 'medium', 'high'):
             return HttpResponse('Invalid data for "Confidence" option', status=400)
 
@@ -259,6 +279,11 @@ def quiz_results(request, attempt_id):
             "total_count": total_count,
             "percent": percent,
             "history_page": _history_page(request),
+            "retry_error": (
+                "Недостаточно вопросов в теме"
+                if request.GET.get("retry") == "short"
+                else ""
+            ),
         },
     )
 

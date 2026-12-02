@@ -90,7 +90,7 @@ class QuizDetailTemplateTests(TestCase):
         self.assertContains(response, "Сомневаюсь")
         self.assertContains(response, "Угадываю")
         self.assertContains(response, "Здесь нет правильного выбора")
-        self.assertNotContains(response, "checked")
+        self.assertNotRegex(content, r"<input\b[^>]*\schecked\b")
         self.assertLess(content.index("Второй вопрос"), content.index("Первый вопрос"))
         self.assertNotContains(response, "Секретное объяснение")
         self.assertNotContains(response, "is_correct")
@@ -150,6 +150,7 @@ class QuizResultsTests(TestCase):
         self.assertContains(response, "Как ты отвечал:")
         self.assertContains(response, "Выбирал наугад")
         self.assertContains(response, "Объяснить ошибку")
+        self.assertContains(response, "Для этого вопроса объяснение пока не подготовлено.")
         self.assertNotContains(response, "AI")
         self.assertContains(response, "К моим результатам")
         self.assertContains(response, reverse("learning:results") + "\"")
@@ -167,6 +168,16 @@ class QuizResultsTests(TestCase):
         self.assertNotContains(response, "Правильный ответ")
         self.assertNotContains(response, "answer-mine")
         self.assertEqual(response.content.decode().count(">4<"), 1)
+        self.assertNotContains(response, "Объяснить ошибку")
+
+    def test_wrong_answer_can_show_the_saved_explanation(self):
+        self.question.explanation = "2 + 2 = 4, поэтому ответ 5 не подходит."
+        self.question.save(update_fields=["explanation"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("learning:quiz_results", args=[self.attempt.pk]))
+        self.assertContains(response, "explain-panel")
+        self.assertContains(response, "2 + 2 = 4, поэтому ответ 5 не подходит.")
+        self.assertNotContains(response, "AI")
 
     def test_previous_result_is_the_last_attempt_on_the_same_topic(self):
         other_topic = Topic.objects.create(
@@ -333,6 +344,219 @@ class ResultsHistoryTests(TestCase):
         user = User.objects.create_user(username="newcomer", password="StrongPass123")
         self.client.force_login(user)
         response = self.client.get(reverse("learning:results"))
-        self.assertContains(response, "Ты ещё не прошёл ни одного теста")
+        self.assertContains(response, "Здесь появятся твои результаты")
+        self.assertContains(response, "Пройди первый тест, чтобы посмотреть ответы")
+        self.assertContains(response, "Пройти первый тест")
         self.assertContains(response, reverse("learning:start"))
-        self.assertContains(response, "Начать обучение")
+
+
+class IncompleteQuizSubmitTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="solver", password="StrongPass123")
+        self.client.force_login(self.user)
+        subject = Subject.objects.create(name="Математика", slug="math-submit")
+        topic = Topic.objects.create(subject=subject, name="Уравнения", slug="equations-submit")
+        skill = Skill.objects.create(topic=topic, name="Линейные уравнения")
+        self.attempt = QuizAttempt.objects.create(user=self.user, topic=topic, mode="confidence")
+        self.questions = []
+        self.options = []
+        for number in range(1, 6):
+            question = Question.objects.create(skill=skill, text=f"Вопрос {number}")
+            option = AnswerOption.objects.create(
+                question=question,
+                text=f"Ответ {number}",
+                is_correct=True,
+                order=1,
+            )
+            AttemptQuestion.objects.create(attempt=self.attempt, question=question, order=number)
+            self.questions.append(question)
+            self.options.append(option)
+
+    def post_answers(self, payload):
+        return self.client.post(
+            reverse("learning:submit_quiz", args=[self.attempt.pk]),
+            payload,
+        )
+
+    def test_incomplete_submit_keeps_the_quiz_page_and_entered_answers(self):
+        first, second = self.questions[0], self.questions[1]
+        response = self.post_answers({
+            f"answer_{first.pk}": self.options[0].pk,
+            f"confidence_{first.pk}": "high",
+            f"answer_{second.pk}": self.options[1].pk,
+        })
+        html = response.content.decode()
+
+        self.assertContains(response, "Ответьте на все вопросы перед завершением теста")
+        self.assertContains(response, "Вопрос 1")
+        self.assertContains(response, "Вопрос 5")
+        self.assertNotContains(response, "Not all questions were answered")
+        self.assertRegex(
+            html,
+            rf'name="answer_{first.pk}"\s+value="{self.options[0].pk}"\s+checked',
+        )
+        self.assertRegex(
+            html,
+            rf'name="confidence_{first.pk}"\s+value="high"\s+checked',
+        )
+        self.assertRegex(
+            html,
+            rf'name="answer_{second.pk}"\s+value="{self.options[1].pk}"\s+checked',
+        )
+        self.assertNotRegex(
+            html,
+            rf'name="confidence_{second.pk}"\s+value="(?:high|medium|low)"\s+checked',
+        )
+        self.assertRegex(
+            html,
+            rf'class="quiz-card"\s+id="question-{first.pk}"',
+        )
+        self.assertEqual(html.count('class="quiz-card is-incomplete"'), 4)
+        self.assertIn("scrollIntoView", html)
+        self.attempt.refresh_from_db()
+        self.assertFalse(self.attempt.is_completed)
+        self.assertIsNone(self.attempt.completed_at)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 0)
+
+    def test_complete_submit_saves_answers_only_after_validation(self):
+        payload = {}
+        for question, option in zip(self.questions, self.options):
+            payload[f"answer_{question.pk}"] = option.pk
+            payload[f"confidence_{question.pk}"] = "medium"
+        response = self.post_answers(payload)
+        self.assertRedirects(
+            response,
+            reverse("learning:quiz_results", args=[self.attempt.pk]),
+        )
+        self.attempt.refresh_from_db()
+        self.assertTrue(self.attempt.is_completed)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 5)
+
+
+class AnotherQuizTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner", password="StrongPass123")
+        self.other = User.objects.create_user(username="other", password="StrongPass123")
+        subject = Subject.objects.create(name="Математика", slug="math-retry")
+        self.topic = Topic.objects.create(subject=subject, name="Линейные уравнения", slug="linear-retry")
+        self.weak_skill = Skill.objects.create(topic=self.topic, name="Перенос", order=1)
+        self.other_skill = Skill.objects.create(topic=self.topic, name="Скобки", order=2)
+        self.weak_questions = [
+            self._question(self.weak_skill, number)
+            for number in range(3)
+        ]
+        self.other_questions = [
+            self._question(self.other_skill, number)
+            for number in range(5)
+        ]
+        self.attempt = QuizAttempt.objects.create(
+            user=self.owner,
+            topic=self.topic,
+            mode="confidence",
+            is_completed=True,
+            completed_at=timezone.now(),
+        )
+        self.saved_answers = []
+        for order, question in enumerate(self.weak_questions, start=1):
+            AttemptQuestion.objects.create(attempt=self.attempt, question=question, order=order)
+            option = question.options.get()
+            self.saved_answers.append(StudentAnswer.objects.create(
+                quiz_attempt=self.attempt,
+                question=question,
+                answer=option,
+                confidence="high",
+                is_correct=False,
+            ))
+
+    def _question(self, skill, number):
+        question = Question.objects.create(skill=skill, text=f"{skill.name} {number}")
+        AnswerOption.objects.create(question=question, text=f"Ответ {skill.pk}-{number}", is_correct=True, order=1)
+        return question
+
+    def test_finished_results_offer_another_test_for_the_same_topic(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("learning:quiz_results", args=[self.attempt.pk]))
+        html = response.content.decode()
+        self.assertContains(response, "Пройти ещё один тест")
+        self.assertContains(response, "Новые задания с учётом твоих результатов")
+        self.assertContains(response, "Вернуться к темам")
+        self.assertIn(
+            f'action="{reverse("learning:start_quiz", args=[self.topic.pk])}"',
+            html,
+        )
+        self.assertIn('name="return_attempt"', html)
+        self.assertIn("csrfmiddlewaretoken", html)
+        self.assertLess(html.index("is-wrong"), html.index("Пройти ещё один тест"))
+
+    def test_another_test_uses_finished_results_and_keeps_history(self):
+        self.client.force_login(self.owner)
+        old_answer_ids = [answer.pk for answer in self.saved_answers]
+        response = self.client.post(
+            reverse("learning:start_quiz", args=[self.topic.pk]),
+            {"return_attempt": self.attempt.pk},
+        )
+        new_attempt = QuizAttempt.objects.exclude(pk=self.attempt.pk).get()
+        self.assertRedirects(response, reverse("learning:quiz_detail", args=[new_attempt.pk]))
+        self.assertEqual(new_attempt.user, self.owner)
+        self.assertEqual(new_attempt.topic, self.topic)
+        self.assertFalse(new_attempt.is_completed)
+        assigned = set(new_attempt.assigned_questions.values_list("question_id", flat=True))
+        self.assertEqual(len(assigned), 5)
+        self.assertTrue({question.pk for question in self.weak_questions} <= assigned)
+
+        self.attempt.refresh_from_db()
+        self.assertTrue(self.attempt.is_completed)
+        self.assertIsNotNone(self.attempt.completed_at)
+        self.assertEqual(
+            list(StudentAnswer.objects.filter(pk__in=old_answer_ids).order_by("pk").values_list(
+                "pk", "quiz_attempt_id", "is_correct", "confidence"
+            )),
+            [(answer.pk, self.attempt.pk, False, "high") for answer in self.saved_answers],
+        )
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=new_attempt).count(), 0)
+
+    def test_shortage_returns_to_results_without_a_new_attempt(self):
+        Question.objects.filter(skill=self.other_skill).delete()
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("learning:start_quiz", args=[self.topic.pk]),
+            {"return_attempt": self.attempt.pk},
+        )
+        self.assertRedirects(
+            response,
+            reverse("learning:quiz_results", args=[self.attempt.pk]) + "?retry=short",
+        )
+        page = self.client.get(response.url)
+        self.assertContains(page, "Недостаточно вопросов в теме")
+        self.assertContains(page, "quiz-errors")
+        self.assertContains(page, "Пройти ещё один тест")
+        self.assertEqual(QuizAttempt.objects.filter(user=self.owner).count(), 1)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 3)
+
+    def test_other_user_cannot_open_results_or_continue_someone_elses_attempt(self):
+        self.client.force_login(self.other)
+        hidden = self.client.get(reverse("learning:quiz_results", args=[self.attempt.pk]))
+        self.assertEqual(hidden.status_code, 404)
+
+        response = self.client.post(
+            reverse("learning:start_quiz", args=[self.topic.pk]),
+            {"return_attempt": self.attempt.pk},
+        )
+        new_attempt = QuizAttempt.objects.exclude(pk=self.attempt.pk).get()
+        self.assertEqual(new_attempt.user, self.other)
+        self.assertRedirects(response, reverse("learning:quiz_detail", args=[new_attempt.pk]))
+        self.assertNotEqual(response.url, reverse("learning:quiz_results", args=[self.attempt.pk]))
+        self.attempt.refresh_from_db()
+        self.assertTrue(self.attempt.is_completed)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=self.attempt).count(), 3)
+        self.assertEqual(StudentAnswer.objects.filter(quiz_attempt=new_attempt).count(), 0)
+
+    def test_unfinished_attempt_does_not_show_another_test_button(self):
+        self.attempt.is_completed = False
+        self.attempt.completed_at = None
+        self.attempt.save(update_fields=["is_completed", "completed_at"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("learning:quiz_results", args=[self.attempt.pk]))
+        self.assertRedirects(response, reverse("learning:quiz_detail", args=[self.attempt.pk]))
+        page = self.client.get(reverse("learning:quiz_detail", args=[self.attempt.pk]))
+        self.assertNotContains(page, "Пройти ещё один тест")

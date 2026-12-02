@@ -2,6 +2,16 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+  <script>
+    (function () {
+      try {
+        var theme = localStorage.getItem("theme");
+        if (theme === "dark" || theme === "light") {
+          document.documentElement.setAttribute("data-theme", theme);
+        }
+      } catch (error) {}
+    })();
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Адаптивное обучение{% endblock %}</title>
@@ -17,7 +27,7 @@
     integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
     crossorigin="anonymous"
   >
-  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=24">
+  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=34">
 </head>
 <body>
   <header class="site-header">
@@ -28,6 +38,27 @@
         {% if user.is_authenticated %}
           <a class="nav-cta" href="{% url 'learning:start' %}">Начать обучение</a>
           <a class="nav-link" href="{% url 'learning:results' %}">Мои результаты</a>
+        {% else %}
+          <a class="nav-link" href="{% url 'accounts:login' %}">Войти</a>
+          <a class="nav-cta" href="{% url 'accounts:register' %}">Регистрация</a>
+        {% endif %}
+        <div class="header-account">
+          <button
+            class="theme-toggle"
+            type="button"
+            aria-pressed="false"
+            aria-label="Включить тёмную тему"
+            title="Включить тёмную тему"
+          >
+            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.6A8.1 8.1 0 0 1 9.4 4 7.2 7.2 0 1 0 20 14.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            </svg>
+            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M12 3.4v2M12 18.6v2M3.4 12h2M18.6 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+          </button>
+          {% if user.is_authenticated %}
           <details class="profile-menu">
             <summary>
               <span class="profile-avatar" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
@@ -41,10 +72,8 @@
               </form>
             </div>
           </details>
-        {% else %}
-          <a class="nav-link" href="{% url 'accounts:login' %}">Войти</a>
-          <a class="nav-cta" href="{% url 'accounts:register' %}">Регистрация</a>
-        {% endif %}
+          {% endif %}
+        </div>
       </nav>
     </div>
   </header>
@@ -53,10 +82,41 @@
     {% block content %}{% endblock %}
   </main>
 
+  <footer class="site-footer">
+    <div class="shell footer-bar">
+      <p>Автор проекта — Никита Бебиков · 2026</p>
+      <a href="https://t.me/w3stsomoove">Telegram · @w3stsomoove</a>
+    </div>
+  </footer>
+
   <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
     integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
     crossorigin="anonymous"
   ></script>
+  <script>
+    (function () {
+      var toggle = document.querySelector(".theme-toggle");
+      if (!toggle) return;
+
+      function apply(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+        var dark = theme === "dark";
+        var label = dark ? "Включить светлую тему" : "Включить тёмную тему";
+        toggle.setAttribute("aria-pressed", dark ? "true" : "false");
+        toggle.setAttribute("aria-label", label);
+        toggle.setAttribute("title", label);
+      }
+
+      apply(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+      toggle.addEventListener("click", function () {
+        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        apply(next);
+        try {
+          localStorage.setItem("theme", next);
+        } catch (error) {}
+      });
+    })();
+  </script>
 </body>
 </html>

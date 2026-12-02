@@ -28,25 +28,43 @@
             <li>x = 8</li>
             <li>x = 11</li>
           </ul>
-          <p class="confidence-label">Насколько уверен?</p>
+          <p class="confidence-label">Насколько ты уверен в ответе?</p>
           <div class="confidence">
-            <span>Высокая</span>
-            <span>Средняя</span>
-            <span class="is-chosen">Низкая</span>
+            <span>Уверен</span>
+            <span>Сомневаюсь</span>
+            <span class="is-chosen">Угадываю</span>
           </div>
         </article>
         <p class="feedback">
-          Ответ верный, но ты сомневался — закрепим навык похожей задачей.
+          Ответ верный, отметка — «Угадываю». Оба сохранятся и смогут повлиять на следующий тест.
         </p>
       </aside>
     </section>
 
-    <section class="steps" id="how-it-works">
-      <ol>
-        <li>Реши задачу</li>
-        <li>Отметь уверенность</li>
-        <li>Получи разбор и следующее задание</li>
+    <section class="how" id="how-it-works">
+      <h2>Как это работает</h2>
+      <ol class="how-steps">
+        <li class="how-step">
+          <span class="how-number" aria-hidden="true">1</span>
+          <h3>Пройди тест</h3>
+          <p>Выбери тему и реши пять заданий. Если ты только начинаешь, система предложит вопросы по разным навыкам.</p>
+        </li>
+        <li class="how-step">
+          <span class="how-number" aria-hidden="true">2</span>
+          <h3>Отметь уверенность</h3>
+          <p>Для каждого ответа выбери «Уверен», «Сомневаюсь» или «Угадываю». Отмечай честно — это поможет подобрать следующие задания.</p>
+        </li>
+        <li class="how-step">
+          <span class="how-number" aria-hidden="true">3</span>
+          <h3>Посмотри результаты</h3>
+          <p>Узнай, где ты ошибся, и запроси объяснение. В следующем тесте система уделит больше внимания навыкам, которые стоит повторить.</p>
+        </li>
       </ol>
+      <div class="how-why">
+        <h3>Зачем отмечать уверенность?</h3>
+        <p>Правильный ответ с сомнением и уверенная ошибка говорят о разных затруднениях. Система учитывает и правильность, и уверенность, чтобы выбирать задания для следующих тестов.</p>
+        <a class="hero-cta" href="{% if user.is_authenticated %}{% url 'learning:start' %}{% else %}{% url 'accounts:login' %}?next={% url 'learning:start' %}{% endif %}">Начать обучение</a>
+      </div>
     </section>
   </div>
 {% endblock %}
