@@ -73,18 +73,20 @@
         </div>
         <p class="result-line result-confidence"><span>Как ты отвечал:</span><span class="confidence-badge">{{ row.confidence }}</span></p>
         {% if not row.is_correct %}
-          <details class="explain-panel">
+          <details class="explain-panel" data-explain-url="{% url 'learning:explain_mistake' attempt.pk row.answer_id %}">
             <summary class="explain-error">
               <span class="explain-closed">Объяснить ошибку</span>
               <span class="explain-open">Скрыть объяснение</span>
             </summary>
+            <p class="explain-status" role="status" hidden>Готовим объяснение…</p>
             <p class="explain-text">
               {% if row.question.explanation %}
                 {{ row.question.explanation }}
               {% else %}
-                Для этого вопроса объяснение пока не подготовлено.
+                {{ explanation_fallback }}
               {% endif %}
             </p>
+            <p class="explain-note" hidden></p>
           </details>
         {% endif %}
       </article>
@@ -100,4 +102,147 @@
       <a class="results-secondary" href="{% url 'learning:start' %}">Вернуться к темам</a>
     </div>
   </div>
+  <script>
+    (function () {
+      var panels = document.querySelectorAll(".explain-panel[data-explain-url]");
+      if (!panels.length) return;
+
+      function readCookie(name) {
+        var prefix = name + "=";
+        var parts = document.cookie ? document.cookie.split("; ") : [];
+        for (var i = 0; i < parts.length; i += 1) {
+          if (parts[i].indexOf(prefix) === 0) {
+            return decodeURIComponent(parts[i].slice(prefix.length));
+          }
+        }
+        return "";
+      }
+
+      function csrfToken() {
+        var input = document.querySelector("input[name=csrfmiddlewaretoken]");
+        if (input && input.value) return input.value;
+        return readCookie("csrftoken");
+      }
+
+      function fractionNode(numerator, denominator) {
+        var frac = document.createElement("span");
+        frac.className = "math-frac";
+        frac.setAttribute("aria-label", numerator + "/" + denominator);
+        var top = document.createElement("span");
+        var bottom = document.createElement("span");
+        top.className = "math-num";
+        bottom.className = "math-den";
+        top.textContent = numerator;
+        bottom.textContent = denominator;
+        top.setAttribute("aria-hidden", "true");
+        bottom.setAttribute("aria-hidden", "true");
+        frac.appendChild(top);
+        frac.appendChild(bottom);
+        return frac;
+      }
+
+      function renderMath(node, value) {
+        var source = String(value || "").replace(/^\s+|\s+$/g, "");
+        var pattern = /(\d*[A-Za-z]|\d+)\s*\/\s*(\d+)/g;
+        var cursor = 0;
+        var found;
+        node.setAttribute("data-plain", source);
+        node.textContent = "";
+        found = pattern.exec(source);
+        while (found) {
+          if (found.index > cursor) {
+            node.appendChild(document.createTextNode(source.slice(cursor, found.index)));
+          }
+          node.appendChild(fractionNode(found[1], found[2]));
+          cursor = pattern.lastIndex;
+          found = pattern.exec(source);
+        }
+        if (cursor < source.length) {
+          node.appendChild(document.createTextNode(source.slice(cursor)));
+        }
+      }
+
+      function showFallback(text, note, fallback) {
+        renderMath(text, fallback);
+        if (!note) return;
+        note.textContent = "Сервис пояснений сейчас недоступен. Показано объяснение из базы.";
+        note.hidden = false;
+      }
+
+      function requestExplanation(panel) {
+        var url = panel.getAttribute("data-explain-url");
+        var text = panel.querySelector(".explain-text");
+        var note = panel.querySelector(".explain-note");
+        var status = panel.querySelector(".explain-status");
+        if (!url || !text) return;
+        var fallback = text.getAttribute("data-plain");
+        if (fallback === null) fallback = text.textContent;
+        panel.dataset.loading = "1";
+        panel.classList.add("is-loading");
+        text.hidden = true;
+        if (note) {
+          note.hidden = true;
+          note.textContent = "";
+        }
+        if (status) status.hidden = false;
+
+        var controller = new AbortController();
+        var timer = window.setTimeout(function () {
+          controller.abort();
+        }, 25000);
+
+        fetch(url, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": csrfToken(),
+            "X-Requested-With": "XMLHttpRequest",
+            "Accept": "application/json"
+          },
+          credentials: "same-origin",
+          signal: controller.signal
+        })
+          .then(function (response) {
+            return response.json().then(function (data) {
+              return { ok: response.ok || response.status === 429, data: data };
+            }).catch(function () {
+              return { ok: false, data: null };
+            });
+          })
+          .then(function (result) {
+            var data = result && result.data;
+            if (result && result.ok && data && typeof data.explanation === "string" && data.explanation) {
+              renderMath(text, data.explanation);
+              if (note) {
+                note.textContent = typeof data.notice === "string" ? data.notice : "";
+                note.hidden = !note.textContent;
+              }
+            } else {
+              showFallback(text, note, fallback);
+            }
+          })
+          .catch(function () {
+            showFallback(text, note, fallback);
+          })
+          .finally(function () {
+            window.clearTimeout(timer);
+            if (status) status.hidden = true;
+            text.hidden = false;
+            panel.dataset.loading = "0";
+            panel.dataset.loaded = "1";
+            panel.classList.remove("is-loading");
+          });
+      }
+
+      document.querySelectorAll(".explain-text").forEach(function (node) {
+        renderMath(node, node.textContent);
+      });
+
+      panels.forEach(function (panel) {
+        panel.addEventListener("toggle", function () {
+          if (!panel.open || panel.dataset.loaded === "1" || panel.dataset.loading === "1") return;
+          requestExplanation(panel);
+        });
+      });
+    })();
+  </script>
 {% endblock %}

@@ -1,4 +1,5 @@
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, OuterRef, Q, Subquery
@@ -6,9 +7,15 @@ from django.views.decorators.http import require_POST
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from .models import Subject, Topic, QuizAttempt, Question, AttemptQuestion, AnswerOption, StudentAnswer
 from .services.adaptation import select_adaptive_questions
+from .services.llm import (
+    REQUEST_TIMEOUT_SECONDS,
+    ExplanationUnavailable,
+    api_configured,
+    explain_mistake as request_explanation,
+)
 
 INCOMPLETE_QUIZ_MESSAGE = "Ответьте на все вопросы перед завершением теста"
 
@@ -218,6 +225,15 @@ CONFIDENCE_LABELS = {
     "low": "Выбирал наугад",
 }
 
+DATABASE_EXPLANATION_MISSING = "Для этого вопроса объяснение пока не подготовлено."
+UNAVAILABLE_NOTICE = "Сервис пояснений сейчас недоступен. Показано объяснение из базы."
+RATE_LIMIT_NOTICE = "Слишком много запросов подряд. Показано объяснение из базы."
+BUSY_NOTICE = "Пояснение уже запрашивается. Показано объяснение из базы."
+EXPLAIN_RATE_LIMIT = 8
+EXPLAIN_RATE_WINDOW_SECONDS = 10 * 60
+EXPLAIN_CACHE_SECONDS = 6 * 60 * 60
+EXPLAIN_FAILURE_CACHE_SECONDS = 45
+
 
 @login_required
 def quiz_results(request, attempt_id):
@@ -252,6 +268,7 @@ def quiz_results(request, attempt_id):
             "question": answer.question,
             "selected": answer.answer,
             "correct": correct_options.get(answer.question_id),
+            "answer_id": answer.pk,
             "is_correct": answer.is_correct,
             "confidence": CONFIDENCE_LABELS.get(answer.confidence, "Не указано"),
             "confidence_level": answer.confidence if answer.confidence in CONFIDENCE_LABELS else "unknown",
@@ -278,6 +295,7 @@ def quiz_results(request, attempt_id):
             "correct_count": correct_count,
             "total_count": total_count,
             "percent": percent,
+            "explanation_fallback": DATABASE_EXPLANATION_MISSING,
             "history_page": _history_page(request),
             "retry_error": (
                 "Недостаточно вопросов в теме"
@@ -361,6 +379,116 @@ def _previous_result(attempt, numbers):
         "total": previous.answer_count,
         "percent": round(100 * previous.correct_count / previous.answer_count),
     }
+
+
+def _json(payload, status=200):
+    return JsonResponse(payload, status=status, json_dumps_params={"ensure_ascii": False})
+
+
+def _stored_explanation(answer):
+    return answer.question.explanation.strip() or DATABASE_EXPLANATION_MISSING
+
+
+def _database_payload(answer, notice, status=200):
+    return _json(
+        {
+            "explanation": _stored_explanation(answer),
+            "source": "database",
+            "notice": notice,
+        },
+        status=status,
+    )
+
+
+def _model_payload(text):
+    return _json({"explanation": text, "source": "model", "notice": ""})
+
+
+def _explain_cache_key(answer_id):
+    return f"explain-ok:plain:{answer_id}"
+
+
+def _explain_failure_key(answer_id):
+    return f"explain-fail:{answer_id}"
+
+
+def _explain_lock_key(answer_id):
+    return f"explain-lock:{answer_id}"
+
+
+def _rate_limited(user_id):
+    key = f"explain-rate:{user_id}"
+    if cache.add(key, 1, EXPLAIN_RATE_WINDOW_SECONDS):
+        return False
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, EXPLAIN_RATE_WINDOW_SECONDS)
+        return False
+    return count > EXPLAIN_RATE_LIMIT
+
+
+@login_required
+@require_POST
+def explain_mistake(request, attempt_id, answer_id):
+    answer = get_object_or_404(
+        StudentAnswer.objects.select_related("quiz_attempt", "question", "answer"),
+        pk=answer_id,
+        quiz_attempt_id=attempt_id,
+        quiz_attempt__user=request.user,
+    )
+    if not answer.quiz_attempt.is_completed:
+        return _json({"error": "Тест ещё не завершён"}, status=409)
+    if answer.is_correct:
+        return _json({"error": "Пояснение доступно только для неверного ответа"}, status=400)
+
+    cached = cache.get(_explain_cache_key(answer.pk))
+    if isinstance(cached, str) and cached:
+        return _model_payload(cached)
+
+    if not api_configured():
+        return _database_payload(answer, UNAVAILABLE_NOTICE)
+
+    if cache.get(_explain_failure_key(answer.pk)):
+        return _database_payload(answer, UNAVAILABLE_NOTICE)
+
+    if _rate_limited(request.user.pk):
+        return _database_payload(answer, RATE_LIMIT_NOTICE, status=429)
+
+    lock_timeout = int(REQUEST_TIMEOUT_SECONDS) + 5
+    if not cache.add(_explain_lock_key(answer.pk), "1", lock_timeout):
+        return _database_payload(answer, BUSY_NOTICE)
+
+    try:
+        cached = cache.get(_explain_cache_key(answer.pk))
+        if isinstance(cached, str) and cached:
+            return _model_payload(cached)
+        correct = (
+            AnswerOption.objects.filter(question_id=answer.question_id, is_correct=True)
+            .order_by("order", "pk")
+            .first()
+        )
+        try:
+            text = request_explanation(
+                question_text=answer.question.text,
+                selected_text=answer.answer.text,
+                correct_text=correct.text if correct else "Не указан",
+                confidence=CONFIDENCE_LABELS.get(answer.confidence, "Не указано"),
+                reference_explanation=answer.question.explanation,
+            )
+        except ExplanationUnavailable as exc:
+            if exc.reason != "missing_key":
+                cache.set(
+                    _explain_failure_key(answer.pk),
+                    "1",
+                    EXPLAIN_FAILURE_CACHE_SECONDS,
+                )
+            return _database_payload(answer, UNAVAILABLE_NOTICE)
+        cache.set(_explain_cache_key(answer.pk), text, EXPLAIN_CACHE_SECONDS)
+        cache.delete(_explain_failure_key(answer.pk))
+        return _model_payload(text)
+    finally:
+        cache.delete(_explain_lock_key(answer.pk))
 
 
 

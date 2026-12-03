@@ -27,4 +27,9 @@ urlpatterns = [
         views.quiz_results,
         name="quiz_results",
     ),
+    path(
+        "quiz/<int:attempt_id>/answers/<int:answer_id>/explain/",
+        views.explain_mistake,
+        name="explain_mistake",
+    ),
 ]
