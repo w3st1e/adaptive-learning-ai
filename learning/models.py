@@ -1,5 +1,9 @@
+import re
+
 from django.db import models
 from django.conf import settings
+
+_DIAGRAM_PATH = re.compile(r"^[a-z0-9][a-z0-9/_-]*\.svg$")
 
 # Create your models here.
 
@@ -71,10 +75,25 @@ class Question(models.Model):
     ], 
     default=1)
     explanation = models.TextField(blank=True)
+    diagram = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Необязательный путь к SVG внутри static, например geometry/angles-01.svg.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.text[:50]
+
+    @property
+    def diagram_static(self):
+        path = (self.diagram or "").strip()
+        if not path or ".." in path or path.startswith(("/", "\\")):
+            return ""
+        if not _DIAGRAM_PATH.fullmatch(path):
+            return ""
+        return path
 
 class AnswerOption(models.Model):
     question = models.ForeignKey(

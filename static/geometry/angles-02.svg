@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Равнобедренный треугольник с углом 40 градусов между равными сторонами</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="132.0" y1="186.0" x2="228.0" y2="186.0" />
+  <line class="ink" x1="228.0" y1="186.0" x2="180.0" y2="54.0" />
+  <line class="ink" x1="180.0" y1="54.0" x2="132.0" y2="186.0" />
+  <line class="mark" x1="149.4" y1="117.6" x2="162.6" y2="122.4" />
+  <line class="mark" x1="197.4" y1="122.4" x2="210.6" y2="117.6" />
+  <path class="mark angle-arc" d="M 173.8 70.9 A 18 18 0 0 0 186.2 70.9" />
+  <text x="180.0" y="141.7" text-anchor="middle">40°</text>
+  <text x="117.2" y="199.5" text-anchor="middle">A</text>
+  <text x="242.8" y="199.5" text-anchor="middle">B</text>
+  <text x="180.0" y="34.0" text-anchor="middle">C</text>
+</svg>

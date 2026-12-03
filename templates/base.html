@@ -15,6 +15,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Адаптивное обучение{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'favicon.png' %}?v=1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -27,7 +28,7 @@
     integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
     crossorigin="anonymous"
   >
-  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=36">
+  <link rel="stylesheet" href="{% static 'css/main.css' %}?v=52">
 </head>
 <body>
   <header class="site-header">
@@ -36,7 +37,7 @@
       <nav class="header-nav" aria-label="Разделы">
         <a class="nav-link" href="{% url 'home' %}">Главная</a>
         {% if user.is_authenticated %}
-          <a class="nav-cta" href="{% url 'learning:start' %}">Начать обучение</a>
+          <a class="nav-cta" href="{% url 'learning:start' %}">Практика</a>
           <a class="nav-link" href="{% url 'learning:results' %}">Мои результаты</a>
         {% else %}
           <a class="nav-link" href="{% url 'accounts:login' %}">Войти</a>
@@ -85,10 +86,12 @@
   <footer class="site-footer">
     <div class="shell footer-bar">
       <p>Автор проекта — Никита Бебиков · 2026</p>
+      <p>Школа № 1580 при МГТУ имени Баумана</p>
       <a href="https://t.me/w3stsomoove">Telegram · @w3stsomoove</a>
     </div>
   </footer>
 
+  <script src="{% static 'js/math-text.js' %}?v=1"></script>
   <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
     integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
@@ -116,6 +119,15 @@
           localStorage.setItem("theme", next);
         } catch (error) {}
       });
+    })();
+
+    (function () {
+      var header = document.querySelector(".site-header");
+      if (!header || typeof ResizeObserver !== "function") return;
+      var observer = new ResizeObserver(function () {
+        document.documentElement.style.setProperty("--header-height", header.offsetHeight + "px");
+      });
+      observer.observe(header);
     })();
   </script>
 </body>

@@ -95,6 +95,7 @@ class QuizDetailTemplateTests(TestCase):
         self.assertNotContains(response, "Секретное объяснение")
         self.assertNotContains(response, "is_correct")
         self.assertContains(response, reverse("learning:submit_quiz", args=[attempt.pk]))
+        self.assertContains(response, "math-text")
         self.assertNotContains(response, "disabled")
 
 
@@ -290,6 +291,8 @@ class ResultsHistoryTests(TestCase):
             is_completed=True,
             completed_at=completed_at,
         )
+        QuizAttempt.objects.filter(pk=attempt.pk).update(started_at=completed_at)
+        attempt.started_at = completed_at
         StudentAnswer.objects.create(
             quiz_attempt=attempt,
             question=option.question,
@@ -306,8 +309,14 @@ class ResultsHistoryTests(TestCase):
         newest_url = reverse("learning:quiz_results", args=[self.newest.pk])
         older_url = reverse("learning:quiz_results", args=[self.older.pk])
         self.assertContains(response, "Линейные уравнения")
-        self.assertContains(response, "0 из 1 · 0%")
-        self.assertContains(response, "Подробнее")
+        self.assertContains(response, "0 из 1")
+        self.assertContains(response, "0%")
+        self.assertContains(response, "Тест 2")
+        self.assertContains(response, "Тест 1")
+        self.assertLess(content.index("Тест 2"), content.index("Тест 1"))
+        self.assertContains(response, "Подробнее →")
+        self.assertContains(response, "Показаны 1–2 из 2")
+        self.assertNotContains(response, "history-pager")
         self.assertLess(content.index(newest_url), content.index(older_url))
         self.assertNotContains(response, "Чужая тема")
         self.assertNotContains(response, reverse("learning:quiz_results", args=[self.foreign.pk]))
@@ -330,7 +339,14 @@ class ResultsHistoryTests(TestCase):
         self.assertEqual(first.content.decode().count("Подробнее"), 10)
         self.assertContains(second, reverse("learning:quiz_results", args=[oldest.pk]) + "?page=2")
         self.assertNotContains(second, reverse("learning:quiz_results", args=[self.newest.pk]))
-        self.assertContains(second, "2 из 2")
+        self.assertContains(first, "Завершено тестов: 11")
+        self.assertContains(first, "Показаны 1–10 из 11")
+        self.assertContains(first, "Тест 11")
+        self.assertContains(second, "Показаны 11–11 из 11")
+        self.assertContains(second, "Тест 1")
+        self.assertContains(first, "Далее")
+        self.assertContains(second, "Назад")
+        self.assertContains(second, 'aria-current="page">2<')
 
     def test_results_link_returns_to_the_same_history_page(self):
         self.client.force_login(self.owner)
@@ -348,6 +364,29 @@ class ResultsHistoryTests(TestCase):
         self.assertContains(response, "Пройди первый тест, чтобы посмотреть ответы")
         self.assertContains(response, "Пройти первый тест")
         self.assertContains(response, reverse("learning:start"))
+
+    def test_same_completion_time_is_sorted_by_id_and_numbers_match_the_detail(self):
+        moment = timezone.now() + timedelta(days=1)
+        wrong = self.newest.answers.get().answer
+        earlier_pk = self._attempt(self.owner, self.topic, moment, wrong, True)
+        later_pk = self._attempt(self.owner, self.topic, moment, wrong, False)
+        finished_sooner = self._attempt(self.owner, self.topic, moment, wrong, True)
+        QuizAttempt.objects.filter(pk=finished_sooner.pk).update(
+            started_at=moment + timedelta(days=2),
+            completed_at=moment - timedelta(hours=3),
+        )
+        self.client.force_login(self.owner)
+        history = self.client.get(reverse("learning:results"))
+        content = history.content.decode()
+        later_url = reverse("learning:quiz_results", args=[later_pk.pk])
+        earlier_url = reverse("learning:quiz_results", args=[earlier_pk.pk])
+        sooner_url = reverse("learning:quiz_results", args=[finished_sooner.pk])
+        self.assertLess(content.index(later_url), content.index(earlier_url))
+        self.assertLess(content.index(earlier_url), content.index(sooner_url))
+        detail = self.client.get(later_url + "?page=1")
+        self.assertContains(detail, "Тест 5")
+        self.assertContains(history, "Тест 5")
+        self.assertContains(detail, reverse("learning:results") + "?page=1")
 
 
 class IncompleteQuizSubmitTests(TestCase):
@@ -649,3 +688,42 @@ class AnotherQuizTests(TestCase):
         self.assertRedirects(response, reverse("learning:quiz_detail", args=[self.attempt.pk]))
         page = self.client.get(reverse("learning:quiz_detail", args=[self.attempt.pk]))
         self.assertNotContains(page, "Пройти ещё один тест")
+
+
+class HomeDemoTests(TestCase):
+    def test_home_shows_three_static_examples_without_creating_attempts(self):
+        before = QuizAttempt.objects.count()
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Решай с пониманием.")
+        self.assertContains(response, "Отвечай уверенно")
+        self.assertNotContains(response, "Разберись в математике увереннее")
+        self.assertContains(response, "Реши уравнение: 2(x + 3) = 14")
+        self.assertContains(response, "x² − 5x + 6 = 0")
+        self.assertContains(response, "50° и 60°")
+        self.assertContains(response, "ход решения тебе ещё неясен")
+        self.assertContains(response, "по теореме Виета сумма корней должна равняться 5")
+        self.assertNotContains(response, "устойчив")
+        self.assertContains(response, "насколько уверенно ты применяешь правило суммы углов")
+        self.assertNotContains(response, "не ощущается твёрдым")
+        self.assertNotContains(response, "сохранятся")
+        page = response.content.decode()
+        self.assertIn("demo-carousel.js", page)
+        self.assertEqual(page.count('<div class="demo-slide">'), 1)
+        self.assertEqual(page.count('aria-hidden="true" inert'), 2)
+        self.assertIn("Как подбираются задания", page)
+        self.assertIn("Когда ответов становится достаточно", page)
+        self.assertIn("Подробнее об алгоритме", page)
+        self.assertIn("Правильность — только часть картины", page)
+        self.assertIn("Практика подстраивается под твои ответы", page)
+        self.assertIn("объяснение с помощью ИИ", page)
+        self.assertIn("0,8 × ошибка + 0,2 × |правильность − уверенность|", page)
+        self.assertIn("(1 + 0 + 0,2) / 3 = 0,4", page)
+        self.assertNotIn("не другой коэффициент", page)
+        self.assertNotIn("Посмотреть расчёт", page)
+        open_text, details = page.split("Подробнее об алгоритме", 1)
+        self.assertNotIn("0,8", open_text)
+        self.assertNotIn("трёх разных вопросов", open_text)
+        self.assertIn("около трёх заданий из пяти", details)
+        self.assertIn("Перейти к практике", page)
+        self.assertEqual(QuizAttempt.objects.count(), before)

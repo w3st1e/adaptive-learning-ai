@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Отрезки длиной 6, 8 и 10</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="46" y1="48" x2="184.0" y2="48" />
+  <text x="202.0" y="53.0" text-anchor="start">6</text>
+  <line class="ink" x1="46" y1="106" x2="230.0" y2="106" />
+  <text x="248.0" y="111.0" text-anchor="start">8</text>
+  <line class="ink" x1="46" y1="164" x2="276.0" y2="164" />
+  <text x="294.0" y="169.0" text-anchor="start">10</text>
+  <text x="180.0" y="222.0" text-anchor="middle" class="note">отрезки в одном масштабе</text>
+</svg>

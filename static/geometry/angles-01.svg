@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Треугольник с углами 50 и 60 градусов</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="86.5" y1="186.0" x2="273.5" y2="186.0" />
+  <line class="ink" x1="273.5" y1="186.0" x2="197.3" y2="54.0" />
+  <line class="ink" x1="197.3" y1="54.0" x2="86.5" y2="186.0" />
+  <path class="mark angle-arc" d="M 104.5 186.0 A 18 18 0 0 0 98.1 172.2" />
+  <path class="mark angle-arc" d="M 264.5 170.4 A 18 18 0 0 0 255.5 186.0" />
+  <text x="119.1" y="170.8" text-anchor="middle">50°</text>
+  <text x="242.3" y="168.0" text-anchor="middle">60°</text>
+  <text x="68.2" y="194.1" text-anchor="middle">A</text>
+  <text x="291.4" y="195.0" text-anchor="middle">B</text>
+  <text x="199.9" y="34.2" text-anchor="middle">C</text>
+</svg>

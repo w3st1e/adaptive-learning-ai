@@ -1,0 +1,10 @@
+{% load static %}
+{% if question.diagram_static %}
+  <img
+    class="quiz-diagram"
+    src="{% static question.diagram_static %}"
+    alt="Чертёж к заданию"
+    width="360"
+    height="240"
+  >
+{% endif %}

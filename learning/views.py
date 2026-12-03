@@ -9,7 +9,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.http import HttpResponse, JsonResponse
 from .models import Subject, Topic, QuizAttempt, Question, AttemptQuestion, AnswerOption, StudentAnswer
-from .services.adaptation import select_adaptive_questions
+from .services.adaptation import calculate_skill_weakness, select_adaptive_questions
 from .services.llm import (
     REQUEST_TIMEOUT_SECONDS,
     ExplanationUnavailable,
@@ -22,7 +22,7 @@ INCOMPLETE_QUIZ_MESSAGE = "Ответьте на все вопросы пере�
 
 @login_required
 def study(request):
-    subjects = Subject.objects.prefetch_related("topics").order_by("name")
+    subjects = Subject.objects.prefetch_related("topics__skills").order_by("name")
     has_topics = Topic.objects.exists()
     open_attempts = {}
     unfinished = QuizAttempt.objects.filter(
@@ -31,6 +31,10 @@ def study(request):
     ).order_by("-started_at")
     for attempt in unfinished:
         open_attempts.setdefault(attempt.topic_id, attempt)
+    progress = {}
+    for subject in subjects:
+        for topic in subject.topics.all():
+            progress[topic.pk] = _topic_progress(request.user, topic)
     return render(
         request,
         "learning/study.html",
@@ -38,6 +42,23 @@ def study(request):
             "subjects": subjects,
             "has_topics": has_topics,
             "open_attempts": open_attempts,
+            "progress": progress,
+        },
+    )
+
+
+@login_required
+def topic_skills(request, topic_id):
+    topic = get_object_or_404(
+        Topic.objects.select_related("subject").prefetch_related("skills"),
+        pk=topic_id,
+    )
+    return render(
+        request,
+        "learning/topic_skills.html",
+        {
+            "topic": topic,
+            "rows": _skill_rows(request.user, topic),
         },
     )
 
@@ -51,12 +72,14 @@ def results(request):
             correct_count=Count("answers", filter=Q(answers__is_correct=True)),
             total_count=Count("answers"),
         )
-        .order_by("-completed_at", "-pk")
+        .order_by(F("completed_at").desc(nulls_last=True), "-pk")
     )
     page = Paginator(attempts, 10).get_page(request.GET.get("page"))
+    numbers = _user_test_numbers(request.user.pk)
     for attempt in page.object_list:
         total = attempt.total_count or 0
         attempt.percent = round(100 * attempt.correct_count / total) if total else 0
+        attempt.test_number = numbers.get(attempt.pk)
     return render(request, "learning/results.html", {"page_obj": page})
 
 @login_required
@@ -379,6 +402,49 @@ def _previous_result(attempt, numbers):
         "total": previous.answer_count,
         "percent": round(100 * previous.correct_count / previous.answer_count),
     }
+
+
+def skill_status(score):
+    if score is None:
+        return "Недостаточно данных", "unknown"
+    if score <= 0.2:
+        return "Хорошо получается", "good"
+    if score <= 0.5:
+        return "Стоит закрепить", "review"
+    return "Нужна практика", "practice"
+
+
+def _skill_progress(user, topic):
+    scored = []
+    unknown = []
+    for skill in topic.skills.all():
+        score = calculate_skill_weakness(user, skill)
+        status, level = skill_status(score)
+        row = {
+            "skill": skill,
+            "status": status,
+            "level": level,
+            "meter": 0 if score is None else round(score * 100),
+        }
+        if score is None:
+            unknown.append(row)
+        else:
+            row["score"] = score
+            scored.append(row)
+    scored.sort(key=lambda row: (-row["score"], row["skill"].order, row["skill"].name, row["skill"].pk))
+    unknown.sort(key=lambda row: (row["skill"].order, row["skill"].name, row["skill"].pk))
+    return scored + unknown
+
+
+def _topic_progress(user, topic):
+    rows = [row for row in _skill_progress(user, topic) if row["level"] != "unknown"]
+    if not rows:
+        return {"scored_count": 0, "focus_name": ""}
+    return {"scored_count": len(rows), "focus_name": rows[0]["skill"].name}
+
+
+def _skill_rows(user, topic):
+    return _skill_progress(user, topic)
 
 
 def _json(payload, status=200):

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Прямоугольный треугольник с углом 30 градусов и гипотенузой 10</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="54.0" y1="174.6" x2="306.0" y2="174.6" />
+  <line class="ink" x1="306.0" y1="174.6" x2="243.0" y2="65.4" />
+  <line class="ink" x1="243.0" y1="65.4" x2="54.0" y2="174.6" />
+  <polyline class="mark right-angle" points="230.9,72.4 237.9,84.6 250.0,77.6" />
+  <path class="mark angle-arc" d="M 72.0 174.6 A 18 18 0 0 0 69.6 165.6" />
+  <text x="139.0" y="151.8" text-anchor="middle">30°</text>
+  <text x="34.6" y="179.4" text-anchor="middle">A</text>
+  <text x="324.9" y="181.1" text-anchor="middle">B</text>
+  <text x="253.0" y="48.1" text-anchor="middle">C</text>
+  <text x="172.0" y="188.4" text-anchor="middle">10</text>
+</svg>

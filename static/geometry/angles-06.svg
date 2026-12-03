@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Равносторонний треугольник</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="103.8" y1="186.0" x2="256.2" y2="186.0" />
+  <line class="ink" x1="256.2" y1="186.0" x2="180.0" y2="54.0" />
+  <line class="ink" x1="180.0" y1="54.0" x2="103.8" y2="186.0" />
+  <line class="mark" x1="180.0" y1="179.0" x2="180.0" y2="193.0" />
+  <line class="mark" x1="212.0" y1="123.5" x2="224.2" y2="116.5" />
+  <line class="mark" x1="148.0" y1="123.5" x2="135.8" y2="116.5" />
+  <text x="86.5" y="196.0" text-anchor="middle">A</text>
+  <text x="273.5" y="196.0" text-anchor="middle">B</text>
+  <text x="180.0" y="34.0" text-anchor="middle">C</text>
+</svg>

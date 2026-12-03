@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Твои навыки — {{ topic.name }}{% endblock %}
+
+{% block content %}
+  <div class="shell topic-page">
+    <a class="results-back-link" href="{% url 'learning:start' %}">← К темам</a>
+    <p class="quiz-kicker">{{ topic.subject.name }}</p>
+    <h1>Твои навыки</h1>
+    <p class="topic-lead">{{ topic.name }}</p>
+
+    <section class="score-card skill-help">
+      <h2>Как оцениваются мои навыки?</h2>
+      <p>Статус строится по недавним ответам в завершённых тестах. Учитывается и правильность, и уверенность: уверенная ошибка влияет сильнее, чем ошибка, выбранная наугад.</p>
+      <p>Weakness Score — условная шкала от 0 до 1, а не процент освоения темы. Пока по навыку мало разных ответов, показывается «Недостаточно данных».</p>
+    </section>
+
+    {% if rows %}
+      <ul class="topic-list skill-board">
+        {% for row in rows %}
+          <li class="topic-card skill-row">
+            <div>
+              <p class="topic-name">{{ row.skill.name }}</p>
+              <p class="skill-meter" aria-hidden="true"><span style="width: {{ row.meter }}%"></span></p>
+              <p class="skill-scale">Условная шкала внимания</p>
+            </div>
+            <p class="skill-status skill-status-{{ row.level }}">{{ row.status }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <section class="history-empty">
+        <h2>В этой теме пока нет навыков</h2>
+      </section>
+    {% endif %}
+  </div>
+{% endblock %}

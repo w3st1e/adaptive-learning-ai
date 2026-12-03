@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load learning_extras %}
+{% load static learning_extras %}
 
 {% block title %}Тест — Адаптивное обучение{% endblock %}
 
@@ -35,7 +35,8 @@
               {% if question_error %}aria-invalid="true"{% endif %}
             >
               <p class="quiz-number">Вопрос {{ item.order }}</p>
-              <h2>{{ question.text }}</h2>
+              <h2 class="math-text">{{ question.text }}</h2>
+              {% include "learning/_diagram.html" with question=question %}
               {% if question_error %}
                 <p class="quiz-field-error">{{ question_error }}</p>
               {% endif %}
@@ -51,7 +52,7 @@
                         value="{{ option.pk }}"
                         {% if request.POST|get_item:answer_field == option.pk|stringformat:"s" %}checked{% endif %}
                       >
-                      <span>{{ option.text }}</span>
+                      <span class="math-text">{{ option.text }}</span>
                     </label>
                   {% empty %}
                     <p class="quiz-field-error">У этого вопроса пока нет вариантов ответа.</p>

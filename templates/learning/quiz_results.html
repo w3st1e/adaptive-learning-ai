@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Тест {{ test_number }} — Адаптивное обучение{% endblock %}
 
@@ -58,16 +59,17 @@
           <p class="quiz-number">Вопрос {{ row.order }}</p>
           <p class="result-status">{% if row.is_correct %}Верно{% else %}Неверно{% endif %}</p>
         </div>
-        <h2>{{ row.question.text }}</h2>
+        <h2 class="math-text">{{ row.question.text }}</h2>
+        {% include "learning/_diagram.html" with question=row.question %}
         <div class="result-answers">
           <p class="result-line">
             Твой ответ:
-            <strong class="{% if row.is_correct %}answer-right{% else %}answer-mine{% endif %}">{{ row.selected.text }}</strong>
+            <strong class="math-text {% if row.is_correct %}answer-right{% else %}answer-mine{% endif %}">{{ row.selected.text }}</strong>
           </p>
           {% if not row.is_correct %}
             <p class="result-line">
               Правильный ответ:
-              <strong class="answer-right">{% if row.correct %}{{ row.correct.text }}{% else %}Не указан{% endif %}</strong>
+              <strong class="math-text answer-right">{% if row.correct %}{{ row.correct.text }}{% else %}Не указан{% endif %}</strong>
             </p>
           {% endif %}
         </div>
@@ -79,13 +81,16 @@
               <span class="explain-open">Скрыть объяснение</span>
             </summary>
             <p class="explain-status" role="status" hidden>Готовим объяснение…</p>
-            <p class="explain-text">
-              {% if row.question.explanation %}
-                {{ row.question.explanation }}
-              {% else %}
-                {{ explanation_fallback }}
-              {% endif %}
-            </p>
+            <div class="explain-body">
+              <h3 class="explain-source">Объяснение решения</h3>
+              <p class="explain-text math-text">
+                {% if row.question.explanation %}
+                  {{ row.question.explanation }}
+                {% else %}
+                  {{ explanation_fallback }}
+                {% endif %}
+              </p>
+            </div>
             <p class="explain-note" hidden></p>
           </details>
         {% endif %}
@@ -124,54 +129,24 @@
         return readCookie("csrftoken");
       }
 
-      function fractionNode(numerator, denominator) {
-        var frac = document.createElement("span");
-        frac.className = "math-frac";
-        frac.setAttribute("aria-label", numerator + "/" + denominator);
-        var top = document.createElement("span");
-        var bottom = document.createElement("span");
-        top.className = "math-num";
-        bottom.className = "math-den";
-        top.textContent = numerator;
-        bottom.textContent = denominator;
-        top.setAttribute("aria-hidden", "true");
-        bottom.setAttribute("aria-hidden", "true");
-        frac.appendChild(top);
-        frac.appendChild(bottom);
-        return frac;
-      }
-
-      function renderMath(node, value) {
-        var source = String(value || "").replace(/^\s+|\s+$/g, "");
-        var pattern = /(\d*[A-Za-z]|\d+)\s*\/\s*(\d+)/g;
-        var cursor = 0;
-        var found;
-        node.setAttribute("data-plain", source);
-        node.textContent = "";
-        found = pattern.exec(source);
-        while (found) {
-          if (found.index > cursor) {
-            node.appendChild(document.createTextNode(source.slice(cursor, found.index)));
-          }
-          node.appendChild(fractionNode(found[1], found[2]));
-          cursor = pattern.lastIndex;
-          found = pattern.exec(source);
-        }
-        if (cursor < source.length) {
-          node.appendChild(document.createTextNode(source.slice(cursor)));
-        }
-      }
-
-      function showFallback(text, note, fallback) {
-        renderMath(text, fallback);
+      function showFallback(text, note, source, fallback) {
+        window.renderMathText(text, fallback);
+        setSource(source, "database");
         if (!note) return;
         note.textContent = "Сервис пояснений сейчас недоступен. Показано объяснение из базы.";
         note.hidden = false;
       }
 
+      function setSource(source, kind) {
+        if (!source) return;
+        source.textContent = kind === "model" ? "Объяснение от ИИ" : "Объяснение решения";
+      }
+
       function requestExplanation(panel) {
         var url = panel.getAttribute("data-explain-url");
+        var body = panel.querySelector(".explain-body");
         var text = panel.querySelector(".explain-text");
+        var source = panel.querySelector(".explain-source");
         var note = panel.querySelector(".explain-note");
         var status = panel.querySelector(".explain-status");
         if (!url || !text) return;
@@ -179,7 +154,7 @@
         if (fallback === null) fallback = text.textContent;
         panel.dataset.loading = "1";
         panel.classList.add("is-loading");
-        text.hidden = true;
+        if (body) body.hidden = true;
         if (note) {
           note.hidden = true;
           note.textContent = "";
@@ -211,31 +186,28 @@
           .then(function (result) {
             var data = result && result.data;
             if (result && result.ok && data && typeof data.explanation === "string" && data.explanation) {
-              renderMath(text, data.explanation);
+              window.renderMathText(text, data.explanation);
+              setSource(source, data.source);
               if (note) {
                 note.textContent = typeof data.notice === "string" ? data.notice : "";
                 note.hidden = !note.textContent;
               }
             } else {
-              showFallback(text, note, fallback);
+              showFallback(text, note, source, fallback);
             }
           })
           .catch(function () {
-            showFallback(text, note, fallback);
+            showFallback(text, note, source, fallback);
           })
           .finally(function () {
             window.clearTimeout(timer);
             if (status) status.hidden = true;
-            text.hidden = false;
+            if (body) body.hidden = false;
             panel.dataset.loading = "0";
             panel.dataset.loaded = "1";
             panel.classList.remove("is-loading");
           });
       }
-
-      document.querySelectorAll(".explain-text").forEach(function (node) {
-        renderMath(node, node.textContent);
-      });
 
       panels.forEach(function (panel) {
         panel.addEventListener("toggle", function () {

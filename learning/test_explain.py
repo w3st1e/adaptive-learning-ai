@@ -1,6 +1,7 @@
 import os
 from unittest.mock import Mock, patch
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase
@@ -20,6 +21,8 @@ from learning.views import (
     RATE_LIMIT_NOTICE,
     UNAVAILABLE_NOTICE,
 )
+
+BASE_DIR = settings.BASE_DIR
 
 
 def _sample_mistake(**overrides):
@@ -164,12 +167,20 @@ class ExplainMistakeViewTests(TestCase):
         self.assertContains(response, self.url)
         self.assertContains(response, "Объяснить ошибку")
         self.assertContains(response, "Готовим объяснение")
+        self.assertContains(response, "Объяснение решения")
+        self.assertContains(response, "Объяснение от ИИ")
+        self.assertContains(response, "data.source")
         self.assertContains(response, "2 + 2 = 4, поэтому выбранный ответ не подходит.")
         self.assertContains(response, "csrfmiddlewaretoken")
         self.assertContains(response, "X-CSRFToken")
+        self.assertContains(response, "math-text.js")
+        self.assertContains(response, "class=\"math-text\"")
         self.assertContains(response, "textContent")
-        self.assertContains(response, "math-frac")
         self.assertNotContains(response, "innerHTML")
+        script = (BASE_DIR / "static" / "js" / "math-text.js").read_text(encoding="utf-8")
+        self.assertIn("textContent", script)
+        self.assertNotIn("innerHTML", script)
+        self.assertIn("math-frac", script)
         self.assertNotContains(response, "AI")
         self.assertNotIn("sk-", content)
 

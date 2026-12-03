@@ -21,6 +21,14 @@
                     {% if topic.description %}
                       <p class="topic-description">{{ topic.description }}</p>
                     {% endif %}
+                    {% with item=progress|get_item:topic.pk %}
+                      {% if item.scored_count %}
+                        <p class="topic-progress">Оценено навыков: {{ item.scored_count }}. Сейчас важнее: {{ item.focus_name }}.</p>
+                      {% else %}
+                        <p class="topic-progress">Пройди несколько тестов, чтобы увидеть прогресс</p>
+                      {% endif %}
+                    {% endwith %}
+                    <a class="topic-skills-link" href="{% url 'learning:topic_skills' topic.pk %}">Твои навыки</a>
                   </div>
                   {% with open_attempt=open_attempts|get_item:topic.pk %}
                     {% if open_attempt %}

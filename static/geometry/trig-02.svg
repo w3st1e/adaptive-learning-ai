@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <title>Прямоугольный треугольник с углом 45 градусов и катетом 6</title>
+  <style>
+    .ink { fill: none; stroke: #241c38; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+    .mark { fill: none; stroke: #241c38; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    text { fill: #241c38; font-family: "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; }
+    .note { font-size: 13px; font-weight: 600; }
+  </style>
+  <line class="ink" x1="54.0" y1="183.0" x2="306.0" y2="183.0" />
+  <line class="ink" x1="306.0" y1="183.0" x2="180.0" y2="57.0" />
+  <line class="ink" x1="180.0" y1="57.0" x2="54.0" y2="183.0" />
+  <polyline class="mark right-angle" points="170.1,66.9 180.0,76.8 189.9,66.9" />
+  <path class="mark angle-arc" d="M 72.0 183.0 A 18 18 0 0 0 66.7 170.3" />
+  <text x="126.4" y="153.0" text-anchor="middle">45°</text>
+  <text x="35.0" y="189.3" text-anchor="middle">A</text>
+  <text x="325.0" y="189.3" text-anchor="middle">B</text>
+  <text x="180.0" y="37.0" text-anchor="middle">C</text>
+  <text x="101.8" y="114.9" text-anchor="middle">6</text>
+</svg>

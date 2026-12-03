@@ -5,37 +5,52 @@
 {% block content %}
   <div class="shell quiz-page">
     <h1>Мои результаты</h1>
+    {% if page_obj.paginator.count %}
+      <p class="history-total">Завершено тестов: {{ page_obj.paginator.count }}</p>
+    {% endif %}
 
     {% if page_obj.object_list %}
-      <ul class="topic-list history-list">
+      <ul class="history-list">
         {% for attempt in page_obj %}
-          <li class="topic-card history-card">
-            <div>
-              <p class="topic-name">{{ attempt.topic.name }}</p>
-              <p class="topic-description">
-                {% if attempt.completed_at %}
-                  {{ attempt.completed_at|date:"j E Y, H:i" }}
-                {% else %}
-                  Дата не указана
-                {% endif %}
-              </p>
-              <p class="history-score">{{ attempt.correct_count }} из {{ attempt.total_count }} · {{ attempt.percent }}%</p>
+          <li class="history-card">
+            <div class="history-identity">
+              <p class="history-number">Тест {{ attempt.test_number }}</p>
+              <p class="history-topic">{{ attempt.topic.name }}</p>
             </div>
-            <a class="nav-cta" href="{% url 'learning:quiz_results' attempt.pk %}?page={{ page_obj.number }}">Подробнее</a>
+            <p class="history-when">
+              {% if attempt.completed_at %}
+                <time datetime="{{ attempt.completed_at|date:'c' }}">{{ attempt.completed_at|date:"j E Y, H:i" }}</time>
+              {% else %}
+                Дата не указана
+              {% endif %}
+            </p>
+            <p class="history-result">
+              <span class="history-percent">{{ attempt.percent }}%</span>
+              <span class="history-count">{{ attempt.correct_count }} из {{ attempt.total_count }}</span>
+            </p>
+            <a class="history-detail" href="{% url 'learning:quiz_results' attempt.pk %}?page={{ page_obj.number }}">Подробнее →</a>
           </li>
         {% endfor %}
       </ul>
 
+      <p class="history-range">Показаны {{ page_obj.start_index }}–{{ page_obj.end_index }} из {{ page_obj.paginator.count }}</p>
+
       {% if page_obj.has_other_pages %}
-        <nav class="history-pager" aria-label="Страницы результатов">
-          {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}">Назад</a>
+      <nav class="history-pager" aria-label="Страницы результатов">
+        {% if page_obj.has_previous %}
+          <a href="?page={{ page_obj.previous_page_number }}">Назад</a>
+        {% endif %}
+        {% for number in page_obj.paginator.page_range %}
+          {% if number == page_obj.number %}
+            <span class="page-current" aria-current="page">{{ number }}</span>
+          {% else %}
+            <a href="?page={{ number }}">{{ number }}</a>
           {% endif %}
-          <span>{{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
-          {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}">Дальше</a>
-          {% endif %}
-        </nav>
+        {% endfor %}
+        {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}">Далее</a>
+        {% endif %}
+      </nav>
       {% endif %}
     {% else %}
       <section class="history-empty">
